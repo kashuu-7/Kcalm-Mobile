@@ -62,8 +62,30 @@ class TrackingService {
 
   Future<Map<String, dynamic>> weightHistory(DateTime from, DateTime to) async {
     final result = await api.get('/weight-logs',
-        query: {'start_date': day(from), 'end_date': day(to)});
+        query: {'start_date': day(from), 'end_date': day(to), 'limit': '365'});
     return Map<String, dynamic>.from(result as Map);
+  }
+
+  /// Din ke hisaab se water / veg / sleep (sirf wo din jin ka record hai)
+  Future<List<Map<String, dynamic>>> metricsRange(DateTime from, DateTime to) async {
+    final result = await api.get('/daily-metrics',
+        query: {'from': day(from), 'to': day(to), 'limit': '31'}) as Map;
+    return (result['items'] as List? ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+  }
+
+  /// Din ke hisaab se steps: {"2026-12-07": 8120, ...}
+  Future<Map<String, int>> stepsRange(DateTime from, DateTime to) async {
+    final result = await api.get('/steps',
+        query: {'start_date': day(from), 'end_date': day(to), 'limit': '365'}) as Map;
+    final out = <String, int>{};
+    for (final i in (result['items'] as List? ?? const []).whereType<Map>()) {
+      final v = i['steps'];
+      if (v is num) out[i['log_date'].toString()] = v.toInt();
+    }
+    return out;
   }
 
   Future<Map<String, dynamic>> achievements() async =>

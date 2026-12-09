@@ -26,6 +26,7 @@ import 'screens/profile/profile_screen.dart';
 import 'screens/shell.dart';
 import 'state/app_state.dart';
 import 'state/kitchen_state.dart';
+import 'state/progress_state.dart';
 import 'theme/app_theme.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
@@ -42,11 +43,16 @@ Future<void> main() async {
   final profileSync = ProfileSync(api);
   final state = AppState(mealPlanService: MealPlanService(api));
   final kitchen = KitchenState(api);
-  // Account badle ya logout: kitchen/shopping list ka purana data saaf
-  auth.addListener(() => kitchen.setAccount(auth.user?.id));
+  final progress = ProgressState(api);
+  // Account badle ya logout: kitchen, progress aur notifications ka purana data saaf
+  auth.addListener(() {
+    kitchen.setAccount(auth.user?.id);
+    progress.setAccount(auth.user?.id);
+  });
   await state.load();
   final session = await auth.restore();
   kitchen.setAccount(auth.user?.id);
+  progress.setAccount(auth.user?.id);
 
   // Session khatam ho jaye (refresh token reject) to login screen par bhej do
   api.onSessionExpired = () {
@@ -64,6 +70,7 @@ Future<void> main() async {
       ChangeNotifierProvider.value(value: state),
       ChangeNotifierProvider.value(value: auth),
       ChangeNotifierProvider.value(value: kitchen),
+      ChangeNotifierProvider.value(value: progress),
       Provider.value(value: api),
       Provider.value(value: profileSync),
     ],

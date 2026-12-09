@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../data/sample_data.dart';
 import '../../state/app_state.dart';
+import '../../state/progress_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/backend_meal_plan_view.dart';
@@ -77,7 +78,7 @@ class HomeScreen extends StatelessWidget {
                     tooltip: 'Notifications',
                     onTap: () =>
                         Navigator.of(context).pushNamed('/notifications')),
-                if (s.unread > 0)
+                if (context.watch<ProgressState>().unreadCount > 0)
                   Positioned(
                       right: 11,
                       top: 10,
@@ -461,7 +462,7 @@ class _BackendDashboard extends StatelessWidget {
       if (next != null)
         _UpNextCard(
           slotLabel: _slotLabel(next.mealType),
-          time: next.scheduledTime ?? 'Today',
+          time: _hhmm(next.scheduledTime) ?? 'Today',
           mealName: next.recipeName,
           palette: _palette(next.mealType),
           imageUrl: next.imageUrl,
@@ -493,7 +494,7 @@ class _BackendDashboard extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: _MealRow(
-              time: meal.scheduledTime ?? '',
+              time: _hhmm(meal.scheduledTime) ?? '',
               label: _slotLabel(meal.mealType),
               name: meal.recipeName,
               palette: _palette(meal.mealType),
@@ -723,4 +724,11 @@ class _MealRow extends StatelessWidget {
       ),
     );
   }
+}
+
+// "08:00:00" -> "08:00" (Plan tab jaisa)
+String? _hhmm(String? value) {
+  if (value == null) return null;
+  final m = RegExp(r'^(\d{1,2}):(\d{2})').firstMatch(value);
+  return m == null ? value : '${m[1]!.padLeft(2, '0')}:${m[2]}';
 }

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../state/app_state.dart';
 import '../state/kitchen_state.dart';
+import '../state/progress_state.dart';
 import '../widgets/kcalm_tab_bar.dart';
 import 'home/home_screen.dart';
 import 'insights/insights_screen.dart';
@@ -28,17 +29,19 @@ class _MainShellState extends State<MainShell> {
   @override
   void initState() {
     super.initState();
-    if (_index == 2) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) context.read<KitchenState>().ensureLoaded();
-      });
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      context.read<ProgressState>().loadNotifications(); // Home ki ghanti ka dot
+      if (_index == 2) context.read<KitchenState>().ensureLoaded();
+      if (_index == 3) context.read<ProgressState>().loadProgress();
+    });
   }
 
   void select(int i) {
     setState(() => _index = i);
     if (i == 0) context.read<AppState>().loadMealPlanForDate(DateTime.now());
     if (i == 2) context.read<KitchenState>().ensureLoaded(); // My Kitchen tab: taaza data
+    if (i == 3) context.read<ProgressState>().loadProgress(force: true); // Progress tab: taaza data
   }
 
   @override
