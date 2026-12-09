@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:provider/provider.dart';
 
+import '../../auth/profile_sync.dart';
 import '../../state/app_state.dart';
 import '../../state/progress_state.dart';
 import '../../theme/app_theme.dart';
@@ -130,7 +131,50 @@ class _InsightsScreenState extends State<InsightsScreen> {
     if (kg == null) return;
     final err = await p.logWeight(kg);
     if (!context.mounted) return;
-    showToast(context, err ?? 'Weight saved.');
+    if (err != null) {
+      showToast(context, err);
+      return;
+    }
+
+    // Log sirf history hai. Targets profile ke weight se bante hain: user se poochh ke update karo.
+    final app = context.read<AppState>();
+    if ((app.profile.weightKg - kg).abs() < 0.05) {
+      showToast(context, 'Weight saved.');
+      return;
+    }
+    final update = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: KColors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: Text('Update your profile too?', style: KText.display(20)),
+        content: Text(
+          'Weight saved. Your profile still says ${app.profile.weightKg.toStringAsFixed(1)} kg. '
+          'Update it to ${kg.toStringAsFixed(1)} kg so your daily targets are recalculated?',
+          style: KText.body(14, color: KColors.ink2),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Not now')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: KColors.action),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Update'),
+          ),
+        ],
+      ),
+    );
+    if (update != true || !context.mounted) return;
+    final previous = app.profile.weightKg;
+    final before = app.targets.kcal;
+    app.updateProfile((x) => x.weightKg = kg);
+    final ok = await saveProfileEdits(context);
+    if (!context.mounted) return;
+    if (!ok) {
+      app.updateProfile((x) => x.weightKg = previous); // backend ne nahi liya: wapas
+      return;
+    }
+    final after = app.targets.kcal;
+    showToast(context, after != before ? 'Profile updated. Daily target is now ${fmt(after)} kcal.' : 'Profile updated.');
   }
 
   @override
