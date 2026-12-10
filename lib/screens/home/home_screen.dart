@@ -3,14 +3,17 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../data/sample_data.dart';
+import '../../core/plan_errors.dart';
 import '../../state/app_state.dart';
 import '../../state/progress_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/backend_meal_plan_view.dart';
 import '../../models/meal_plan.dart';
+import '../cook/backend_recipe_player.dart';
 import '../onboarding/targets_screen.dart' show MicroGrid;
 import '../plan/quick_log_sheet.dart';
+import '../plan/backend_quick_log_sheet.dart';
 import '../plan/swap_sheet.dart';
 import '../plan/backend_swap_sheet.dart';
 import '../shell.dart';
@@ -199,11 +202,15 @@ class HomeScreen extends StatelessWidget {
                                   style:
                                       KText.body(13, weight: FontWeight.w500))),
                           _miniBtn(Icons.remove_rounded, 'Remove a glass',
-                              () => s.setWater(s.water - 1)),
+                              () {
+                            s.setWater(s.water - 1);
+                            context.read<ProgressState>().saveWater(s.water); // backend par bhi
+                          }),
                           const SizedBox(width: 4),
                           _miniBtn(Icons.add_rounded, 'Add a glass of water',
                               () {
                             s.setWater(s.water + 1);
+                            context.read<ProgressState>().saveWater(s.water); // backend par bhi
                             if (s.water == 8) {
                               showToast(context, 'Hydration goal reached.');
                             }
@@ -240,30 +247,7 @@ class HomeScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 10),
-              Expanded(
-                child: KCard(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Steps',
-                            style: KText.body(13, weight: FontWeight.w500)),
-                        const SizedBox(height: 4),
-                        Text(s.mealPlansEnabled ? '—' : fmt(s.steps),
-                            style: KText.display(26)),
-                        Text(
-                            s.mealPlansEnabled
-                                ? 'Connect a health app to view steps'
-                                : 'of 10,000 · synced',
-                            style: KText.body(12, color: KColors.ink3)),
-                        const SizedBox(height: 8),
-                        MacroBar(
-                            value: s.mealPlansEnabled ? 0 : s.steps / 10000,
-                            color: KColors.fat,
-                            track: KColors.peach),
-                      ]),
-                ),
-              ),
+              Expanded(child: _StepsCard(legacySteps: s.mealPlansEnabled ? null : s.steps)),
             ]),
             const SizedBox(height: 16),
             KCard(
@@ -274,20 +258,19 @@ class HomeScreen extends StatelessWidget {
                         action: 'Details',
                         onAction: () => MainShell.switchTab(context, 3)),
                     if (s.mealPlansEnabled)
-                      Text(
-                          'Your meal plan does not include micronutrient totals.',
-                          style: KText.body(12, color: KColors.ink2))
+                      const _TodayMicros()
                     else
                       const MicroGrid(progress: [.7, .62, .55, .8]),
                   ]),
             ),
             const SizedBox(height: 16),
-            if (!s.mealPlansEnabled)
-              Material(
+            Material(
                 color: Colors.transparent,
                 child: InkWell(
                   borderRadius: BorderRadius.circular(22),
-                  onTap: () => showQuickLog(context),
+                  onTap: () => s.mealPlansEnabled
+                      ? showBackendQuickLog(context)
+                      : showQuickLog(context),
                   child: Ink(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
@@ -311,7 +294,10 @@ class HomeScreen extends StatelessWidget {
                               Text('Ate something else?',
                                   style:
                                       KText.body(15, weight: FontWeight.w600)),
-                              Text("Log it and tomorrow's plan adjusts.",
+                              Text(
+                                  s.mealPlansEnabled
+                                      ? "Log a snack so today's totals stay right."
+                                      : "Log it and tomorrow's plan adjusts.",
                                   style: KText.body(12.5, color: KColors.ink2)),
                             ]),
                       ),
@@ -379,13 +365,24 @@ class _BackendDashboard extends StatelessWidget {
       return KCard(
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Your dashboard data could not load.',
+        Text("Today's plan could not load.",
             style: KText.body(15, weight: FontWeight.w600)),
-        const SizedBox(height: 10),
-        SoftButton('Retry',
-            icon: Icons.refresh_rounded,
-            onPressed: () =>
-                state.loadMealPlanForDate(DateTime.now(), force: true)),
+        const SizedBox(height: 6),
+        Text(friendlyPlanError(state.mealPlanError!),
+            style: KText.body(13, color: KColors.ink2)),
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          SoftButton('Retry',
+              icon: Icons.refresh_rounded,
+              onPressed: () =>
+                  state.loadMealPlanForDate(DateTime.now(), force: true)),
+          if (isRecipeShortage(state.mealPlanError!))
+            SoftButton('Edit preferences',
+                icon: Icons.tune_rounded,
+                bg: KColors.surface2,
+                fg: KColors.ink,
+                onPressed: () => Navigator.of(context).pushNamed('/preferences')),
+        ]),
       ]));
     }
     final meals = plan?.meals ?? const <MealPlanMeal>[];
@@ -394,11 +391,16 @@ class _BackendDashboard extends StatelessWidget {
     double val(MealPlanMeal m, List<String> keys) =>
         _nutritionValue(m.nutrition, keys);
     final actual = state.backendActualTotals;
-    final kcal = _nutritionValue(actual, const ['calories', 'energy_kcal']);
-    final protein = _nutritionValue(actual, const ['protein_g', 'protein']);
+    // Plan ka actual sirf plan ke meals; snacks alag se jodte hain
+    final snack = context.watch<ProgressState>().snackTotals;
+    final kcal = _nutritionValue(actual, const ['calories', 'energy_kcal']) +
+        snack['calories']!;
+    final protein = _nutritionValue(actual, const ['protein_g', 'protein']) +
+        snack['protein_g']!;
     final carbs = _nutritionValue(
-        actual, const ['carbohydrates_g', 'carbohydrates', 'carbs']);
-    final fat = _nutritionValue(actual, const ['fat_g', 'fat']);
+            actual, const ['carbohydrates_g', 'carbohydrates', 'carbs']) +
+        snack['carbohydrates_g']!;
+    final fat = _nutritionValue(actual, const ['fat_g', 'fat']) + snack['fat_g']!;
     final t = state.targets;
     final next = state.backendNextMeal;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -554,7 +556,7 @@ Future<void> _cook(
     if (!context.mounted) return;
     await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) =>
-            BackendRecipeSessionScreen(state: state, snapshot: snapshot)));
+            BackendRecipePlayerScreen(state: state, meal: meal, snapshot: snapshot)));
   } catch (error) {
     if (context.mounted) showToast(context, 'Could not open recipe: $error');
   }
@@ -731,4 +733,150 @@ String? _hhmm(String? value) {
   if (value == null) return null;
   final m = RegExp(r'^(\d{1,2}):(\d{2})').firstMatch(value);
   return m == null ? value : '${m[1]!.padLeft(2, '0')}:${m[2]}';
+}
+
+/// Aaj ke steps backend se (/steps). Health app abhi juda nahi, is liye tap karke haath se.
+class _StepsCard extends StatelessWidget {
+  const _StepsCard({this.legacySteps});
+  final int? legacySteps; // sirf purane (backend ke baghair) mode mein
+
+  Future<void> _edit(BuildContext context, int? current) async {
+    final p = context.read<ProgressState>();
+    final ctrl = TextEditingController(text: current?.toString() ?? '');
+    final value = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: KColors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: Text("Today's steps", style: KText.display(20)),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(hintText: 'e.g. 8000'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: KColors.action),
+            onPressed: () {
+              final v = int.tryParse(ctrl.text.replaceAll(',', '').trim());
+              if (v == null || v < 0 || v > 200000) return;
+              Navigator.of(ctx).pop(v);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (value == null) return;
+    final err = await p.logSteps(value);
+    if (context.mounted) showToast(context, err ?? 'Steps saved.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final legacy = legacySteps;
+    final steps = legacy ?? context.watch<ProgressState>().todaySteps;
+    final card = KCard(
+      padding: const EdgeInsets.all(14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(child: Text('Steps', style: KText.body(13, weight: FontWeight.w500))),
+          if (legacy == null) const Icon(Icons.edit_outlined, size: 15, color: KColors.ink3),
+        ]),
+        const SizedBox(height: 4),
+        Text(steps == null ? '—' : fmt(steps), style: KText.display(26)),
+        Text(steps == null ? 'Tap to add today\'s steps' : 'of 10,000',
+            style: KText.body(12, color: KColors.ink3)),
+        const SizedBox(height: 8),
+        MacroBar(
+            value: ((steps ?? 0) / 10000).clamp(0.0, 1.0).toDouble(),
+            color: KColors.fat,
+            track: KColors.peach),
+      ]),
+    );
+    if (legacy != null) return card;
+    return Semantics(
+      button: true,
+      label: 'Edit today\'s steps',
+      child: GestureDetector(onTap: () => _edit(context, steps), child: card),
+    );
+  }
+}
+
+/// Aaj ke vitamins/minerals backend se (/nutrition/micronutrients/actual), khaye hue meals ke hisaab se
+class _TodayMicros extends StatelessWidget {
+  const _TodayMicros();
+
+  static const _tiles = [
+    _MicroTile('vitamin_d', 'Vitamin D', KColors.butter, Color(0xFFD9A929), Icons.wb_sunny_outlined),
+    _MicroTile('calcium', 'Calcium', KColors.sky, KColors.carbs, Icons.water_drop_outlined),
+    _MicroTile('iron', 'Iron', KColors.blush, KColors.rose, Icons.favorite_border_rounded),
+    _MicroTile('fiber', 'Fiber', KColors.greenSoft, KColors.green, Icons.eco_outlined),
+  ];
+
+  static String _amount(num v) => v >= 100 ? fmt(v.round()) : (v == v.roundToDouble() ? '${v.toInt()}' : v.toStringAsFixed(1));
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.watch<ProgressState>();
+    if (!p.todayLoaded) {
+      return const Padding(padding: EdgeInsets.all(12), child: Center(child: CircularProgressIndicator()));
+    }
+    if (p.todayMicros.isEmpty) {
+      return Text('Log meals from your plan to see today\'s vitamins and minerals.',
+          style: KText.body(12, color: KColors.ink2));
+    }
+    Map<String, dynamic>? find(String code) {
+      for (final m in p.todayMicros) {
+        if (m['code'] == code) return m;
+      }
+      return null;
+    }
+
+    return GridView(
+      shrinkWrap: true,
+      padding: EdgeInsets.zero,
+      physics: const NeverScrollableScrollPhysics(),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2, mainAxisSpacing: 8, crossAxisSpacing: 8, mainAxisExtent: 80),
+      children: [
+        for (final t in _tiles)
+          Builder(builder: (_) {
+            final m = find(t.code);
+            final actual = (m?['actual'] as num?) ?? 0;
+            final target = (m?['target'] as num?) ?? 0;
+            final unit = (m?['unit'] ?? '').toString();
+            final pct = ((m?['percentage'] as num?) ?? 0) / 100;
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(color: t.bg, borderRadius: BorderRadius.circular(14)),
+              child: Row(children: [
+                Icon(t.icon, size: 18, color: t.fg),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Text(t.label, style: KText.body(12, color: KColors.ink2), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    Text(m == null ? '—' : '${_amount(actual)} / ${_amount(target)} $unit',
+                        style: KText.body(14, weight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    const SizedBox(height: 4),
+                    MacroBar(value: pct.clamp(0.0, 1.0).toDouble(), color: t.fg, height: 4, track: const Color(0xCCFFFFFF)),
+                  ]),
+                ),
+              ]),
+            );
+          }),
+      ],
+    );
+  }
+}
+
+class _MicroTile {
+  const _MicroTile(this.code, this.label, this.bg, this.fg, this.icon);
+  final String code;
+  final String label;
+  final Color bg;
+  final Color fg;
+  final IconData icon;
 }

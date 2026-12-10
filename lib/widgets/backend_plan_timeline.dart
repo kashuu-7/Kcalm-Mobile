@@ -3,9 +3,11 @@ import 'package:intl/intl.dart';
 
 import '../core/api_client.dart';
 import '../models/meal_plan.dart';
+import '../screens/plan/backend_quick_log_sheet.dart';
 import '../screens/plan/backend_swap_sheet.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import '../screens/cook/backend_recipe_player.dart';
 import 'backend_meal_plan_view.dart';
 import 'common.dart';
 
@@ -92,8 +94,9 @@ class BackendPlanTimeline extends StatelessWidget {
                 icon: Icons.add_rounded,
                 bg: KColors.white,
                 fg: KColors.ink,
-                onPressed: () =>
-                    showToast(context, 'Adding snacks is coming soon.'))),
+                // Snack aaj ki date par judta hai, is liye sirf aaj
+                onPressed:
+                    isToday ? () => showBackendQuickLog(context) : null)),
         const SizedBox(width: 10),
         Expanded(
             child: SoftButton('Regenerate day',
@@ -326,7 +329,7 @@ class BackendPlanTimeline extends StatelessWidget {
       if (!context.mounted) return;
       await Navigator.of(context).push(MaterialPageRoute<void>(
           builder: (_) =>
-              BackendRecipeSessionScreen(state: state, snapshot: snapshot)));
+              BackendRecipePlayerScreen(state: state, meal: meal, snapshot: snapshot)));
     } catch (error) {
       if (context.mounted) showToast(context, 'Could not open recipe: $error');
     }

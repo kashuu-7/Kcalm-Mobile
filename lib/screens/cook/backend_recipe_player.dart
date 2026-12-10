@@ -9,6 +9,9 @@ import '../../models/models.dart' show SceneType;
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import 'backend_recipe_done_screen.dart';
+import 'backend_recipe_shared.dart';
+import 'backend_recipe_steps_screen.dart';
 import 'kitchen_scene.dart';
 import 'recipe_player_screen.dart' show mmss;
 
@@ -243,12 +246,12 @@ class _BackendRecipePlayerScreenState extends State<BackendRecipePlayerScreen>
         await widget.state.toggleBackendMealLogged(widget.meal);
       }
       if (!mounted) return;
-      showToast(
-          context,
-          widget.state.mealActionError == null
-              ? 'Nice! ${widget.meal.recipeName} is logged.'
-              : 'Cooking finished. Tap the tick on your plan to log the meal.');
-      Navigator.of(context).pop();
+      // Boss ka "Meal done" page (player ki jagah)
+      await Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
+          builder: (_) => BackendRecipeDoneScreen(
+              meal: widget.meal,
+              logged: widget.state.backendLoggedMealIds
+                  .contains(widget.meal.id))));
     } catch (error) {
       if (!mounted) return;
       setState(() => _busy = false);
@@ -257,133 +260,25 @@ class _BackendRecipePlayerScreenState extends State<BackendRecipePlayerScreen>
     }
   }
 
-  String _amount(Map ingredient) {
-    final qty = ingredient['display_quantity']?.toString();
-    final unit = ingredient['display_unit']?.toString();
-    if (qty != null && qty.isNotEmpty) {
-      return unit == null || unit.isEmpty ? qty : '$qty $unit';
-    }
-    final grams = ingredient['quantity_grams'];
-    return grams is num ? '${grams.round()} g' : '';
-  }
-
-  void _showAllSteps() {
-    final ingredients = widget.snapshot['ingredients'] is List
-        ? widget.snapshot['ingredients'] as List
-        : const [];
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: KColors.white,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-      builder: (sheetContext) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: .78,
-        minChildSize: .4,
-        maxChildSize: .94,
-        builder: (_, controller) => ListView(
-          controller: controller,
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
-          children: [
-            Text(widget.meal.recipeName, style: KText.display(21)),
-            const SizedBox(height: 16),
-            const MonoLabel('Ingredients'),
-            const SizedBox(height: 4),
-            for (final value in ingredients)
-              if (value is Map)
-                Container(
-                  padding: const EdgeInsets.symmetric(vertical: 11),
-                  decoration: const BoxDecoration(
-                      border: Border(bottom: BorderSide(color: KColors.line))),
-                  child: Row(children: [
-                    Container(
-                        width: 8,
-                        height: 8,
-                        decoration: const BoxDecoration(
-                            shape: BoxShape.circle, color: KColors.green)),
-                    const SizedBox(width: 12),
-                    Expanded(
-                        child: Text(value['food_name']?.toString() ?? '',
-                            style: KText.body(14.5))),
-                    Text(_amount(value),
-                        style: KText.mono(13,
-                            color: const Color(0xFF33403A), spacing: 0)),
-                  ]),
-                ),
-            const SizedBox(height: 22),
-            MonoLabel('Steps · ${_done.length}/${_steps.length}'),
-            const SizedBox(height: 8),
-            for (var i = 0; i < _steps.length; i++)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Material(
-                  color: i == _step ? KColors.greenSoft : KColors.white,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(20),
-                      side: BorderSide(
-                          color: i == _step ? KColors.green : KColors.line,
-                          width: 1.5)),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(20),
-                    onTap: () {
-                      Navigator.of(sheetContext).pop();
-                      setState(() => _go(i));
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Container(
-                              width: 34,
-                              height: 34,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: _done.contains(i)
-                                      ? KColors.green
-                                      : KColors.white,
-                                  border: Border.all(
-                                      color: _done.contains(i) || i == _step
-                                          ? KColors.green
-                                          : KColors.line2,
-                                      width: 1.5)),
-                              child: _done.contains(i)
-                                  ? const Icon(Icons.check_rounded,
-                                      size: 18, color: KColors.white)
-                                  : Text('${i + 1}',
-                                      style: KText.mono(12,
-                                          color: KColors.action, spacing: 0)),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                                child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                  Text(_steps[i].title,
-                                      style: KText.body(15,
-                                          weight: FontWeight.w600)),
-                                  if (_steps[i].detail.isNotEmpty) ...[
-                                    const SizedBox(height: 3),
-                                    Text(_steps[i].detail,
-                                        style: KText.body(13,
-                                            color: KColors.ink2)),
-                                  ],
-                                ])),
-                            if (_steps[i].seconds != null)
-                              Pill(mmss(_steps[i].seconds!),
-                                  icon: Icons.schedule_rounded),
-                          ]),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
+  /// Boss ka "Steps & ingredients" page. Step par tap = player wahan.
+  Future<void> _showAllSteps() async {
+    final picked = await Navigator.of(context).push<int>(MaterialPageRoute(
+      builder: (_) => BackendRecipeStepsScreen(
+        name: widget.meal.recipeName,
+        steps: [
+          for (final st in _steps)
+            BackendStepView(
+                title: st.title, detail: st.detail, seconds: st.seconds),
+        ],
+        done: Set.of(_done),
+        current: _step,
+        ingredients:
+            RecipeIngredientView.listFrom(widget.snapshot['ingredients']),
+        baseServings: widget.meal.servings,
       ),
-    );
+    ));
+    if (!mounted || picked == null || picked == _step) return;
+    if (picked >= 0 && picked < _steps.length) setState(() => _go(picked));
   }
 
   @override

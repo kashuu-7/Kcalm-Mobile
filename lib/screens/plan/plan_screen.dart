@@ -5,7 +5,6 @@ import 'package:provider/provider.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
-import '../../widgets/backend_meal_plan_view.dart';
 import '../../widgets/backend_plan_timeline.dart';
 import 'quick_log_sheet.dart';
 import 'swap_sheet.dart';

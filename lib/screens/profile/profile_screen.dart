@@ -5,6 +5,7 @@ import '../../auth/auth_service.dart';
 import '../../auth/profile_sync.dart';
 import '../../core/api_client.dart';
 import '../../state/app_state.dart';
+import '../../state/progress_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import '../onboarding/form_fields.dart';
@@ -17,6 +18,11 @@ class ProfileScreen extends StatelessWidget {
     final s = context.watch<AppState>();
     final p = s.profile;
     final t = s.targets;
+    final progress = context.watch<ProgressState>();
+    if (!progress.loaded && !progress.loading) {
+      // "days logged" ke liye (Progress tab abhi tak nahi khula)
+      WidgetsBinding.instance.addPostFrameCallback((_) => progress.loadProgress());
+    }
 
     Widget group(String title, List<Widget> rows) => Padding(
           padding: const EdgeInsets.only(bottom: 14),
@@ -75,7 +81,8 @@ class ProfileScreen extends StatelessWidget {
             _stat('${p.age}', 'Age'),
             _stat('${p.heightCm}', 'cm'),
             _stat(p.weightKg.toStringAsFixed(0), 'kg'),
-            _stat('13', 'streak'),
+            // Pichle 30 din mein jitne din khana log hua (backend /insights)
+            _stat(progress.loggedDays30?.toString() ?? '—', 'days logged'),
           ]),
           const SizedBox(height: 14),
           Material(

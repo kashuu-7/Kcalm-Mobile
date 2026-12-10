@@ -1,13 +1,12 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-import '../core/api_client.dart';
 import '../models/meal_plan.dart';
 import '../state/app_state.dart';
+import '../screens/plan/backend_meal_detail_screen.dart';
 import '../screens/plan/backend_swap_sheet.dart';
 import '../screens/cook/backend_recipe_player.dart';
+import '../core/plan_errors.dart';
 import '../theme/app_theme.dart';
 import 'common.dart';
 
@@ -46,12 +45,20 @@ class BackendMealPlanView extends StatelessWidget {
             style: KText.body(15, weight: FontWeight.w600)),
         const SizedBox(height: 8),
         Text(_errorMessage(state.mealPlanError!),
-            style: KText.body(12, color: KColors.ink2)),
+            style: KText.body(13, color: KColors.ink2)),
         const SizedBox(height: 12),
-        SoftButton('Retry', icon: Icons.refresh_rounded, onPressed: () {
-          final date = DateTime.parse(state.mealPlanDate!);
-          state.loadMealPlanForDate(date, force: true);
-        }),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          SoftButton('Retry', icon: Icons.refresh_rounded, onPressed: () {
+            final date = DateTime.parse(state.mealPlanDate!);
+            state.loadMealPlanForDate(date, force: true);
+          }),
+          if (isRecipeShortage(state.mealPlanError!))
+            SoftButton('Edit preferences',
+                icon: Icons.tune_rounded,
+                bg: KColors.surface2,
+                fg: KColors.ink,
+                onPressed: () => Navigator.of(context).pushNamed('/preferences')),
+        ]),
       ]));
     }
     final plan = state.backendMealPlan;
@@ -294,16 +301,8 @@ class BackendMealPlanView extends StatelessWidget {
   static String _amount(double? value, String unit) =>
       value == null ? '—' : '${_format(value)}$unit';
 
-  static String _errorMessage(Object error) => error is ApiException
-      ? [
-          if (error.code != null) error.code,
-          error.message,
-          if (error.details != null && error.details!.isNotEmpty)
-            const JsonEncoder.withIndent('  ').convert(error.details),
-        ].join('\n')
-      : error is FormatException
-          ? error.message
-          : 'Please try again.';
+  // Code/JSON nahi, seedhi zabaan (lib/core/plan_errors.dart)
+  static String _errorMessage(Object error) => friendlyPlanError(error);
 }
 
 class BackendRecipeSessionScreen extends StatefulWidget {
@@ -434,83 +433,9 @@ class _BackendRecipeSessionScreenState
   }
 }
 
+/// Meal par tap: boss ka designed Meal detail page (asli recipe ke saath).
 Future<void> showBackendRecipeDetails(
     BuildContext context, AppState state, MealPlanMeal meal) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    builder: (context) => SafeArea(
-      child: FutureBuilder<JsonMap>(
-        future: state.loadBackendRecipeDetails(meal),
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text(
-                  'Recipe details could not be loaded: ${snapshot.error}',
-                  style: KText.body(14, color: KColors.ink2)),
-            );
-          }
-          if (!snapshot.hasData) {
-            return const Padding(
-              padding: EdgeInsets.all(36),
-              child: Center(child: CircularProgressIndicator()),
-            );
-          }
-          final recipe = snapshot.data!;
-          final ingredients = recipe['ingredients'] is List
-              ? recipe['ingredients'] as List
-              : const [];
-          final steps =
-              recipe['steps'] is List ? recipe['steps'] as List : const [];
-          final equipment = recipe['equipment'] is List
-              ? (recipe['equipment'] as List).join(', ')
-              : '';
-          return ListView(
-              padding: const EdgeInsets.all(20),
-              shrinkWrap: true,
-              children: [
-                Text(recipe['name']?.toString() ?? meal.recipeName,
-                    style: KText.display(23)),
-                if (recipe['description'] is String &&
-                    (recipe['description'] as String).isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Text(recipe['description'] as String,
-                      style: KText.body(14, color: KColors.ink2)),
-                ],
-                const SizedBox(height: 12),
-                Text(
-                    '${recipe['total_time_minutes'] ?? '—'} min · ${meal.servings} servings',
-                    style: KText.body(13, color: KColors.ink2)),
-                if (equipment.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Text('Equipment: $equipment', style: KText.body(13)),
-                ],
-                const SizedBox(height: 16),
-                Text('Ingredients', style: KText.display(18)),
-                for (final ingredient in ingredients)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Text(
-                      ingredient is Map
-                          ? '${ingredient['food_name'] ?? ''} · ${ingredient['display_quantity'] ?? ingredient['quantity_grams'] ?? ''} ${ingredient['display_unit'] ?? 'g'}'
-                          : ingredient.toString(),
-                      style: KText.body(14),
-                    ),
-                  ),
-                const SizedBox(height: 16),
-                Text('Cooking steps', style: KText.display(18)),
-                for (var index = 0; index < steps.length; index++)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 5),
-                    child: Text(
-                      '${index + 1}. ${steps[index] is Map ? steps[index]['instruction'] ?? '' : steps[index]}',
-                      style: KText.body(14),
-                    ),
-                  ),
-              ]);
-        },
-      ),
-    ),
-  );
+  return Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => BackendMealDetailScreen(meal: meal)));
 }

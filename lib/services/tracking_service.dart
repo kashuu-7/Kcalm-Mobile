@@ -125,4 +125,64 @@ class TrackingService {
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
   }
+
+  /* ---------------- Food search aur snacks (Quick log) ---------------- */
+
+  /// Foods ka catalog search (sirf naam/category; nutrition [foodDetail] se)
+  Future<List<Map<String, dynamic>>> searchFoods(String query, {int limit = 20}) async {
+    final q = query.trim();
+    final result = await api.get('/foods', query: {
+      if (q.isNotEmpty) 'search': q,
+      'limit': '$limit',
+    }) as Map;
+    return (result['items'] as List? ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+  }
+
+  /// Ek food: nutrients_per_100g aur servings (grams)
+  Future<Map<String, dynamic>> foodDetail(String foodId) async =>
+      Map<String, dynamic>.from(
+          await api.get('/foods/${Uri.encodeComponent(foodId)}') as Map);
+
+  /// Snacks (plan ke bahar khaya). date na do to sab (naye pehle nahi, backend ka order)
+  Future<List<Map<String, dynamic>>> snacks({DateTime? date, int limit = 100}) async {
+    final result = await api.get('/nutrition/snacks', query: {
+      if (date != null) 'date': day(date),
+      'limit': '$limit',
+    });
+    return (result as List)
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+  }
+
+  /// Catalog food snack: backend grams se nutrition khud nikalta hai
+  Future<Map<String, dynamic>> addFoodSnack(DateTime date, String foodId, double grams) async =>
+      Map<String, dynamic>.from(await api.post('/nutrition/snacks', body: {
+        'log_date': day(date),
+        'food_id': foodId,
+        'quantity_grams': grams,
+      }) as Map);
+
+  /// Apna (custom) snack: naam aur chaaron macros zaroori
+  Future<Map<String, dynamic>> addCustomSnack(DateTime date,
+          {required String name,
+          required double calories,
+          required double protein,
+          required double carbs,
+          required double fat}) async =>
+      Map<String, dynamic>.from(await api.post('/nutrition/snacks', body: {
+        'log_date': day(date),
+        'name': name,
+        'calories': calories,
+        'protein_g': protein,
+        'carbs_g': carbs,
+        'fat_g': fat,
+      }) as Map);
+
+  Future<void> deleteSnack(String id) async {
+    await api.delete('/nutrition/snacks/${Uri.encodeComponent(id)}');
+  }
 }

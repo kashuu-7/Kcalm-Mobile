@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../core/api_client.dart';
@@ -102,6 +104,7 @@ class ProgressState extends ChangeNotifier {
     intakeError = false;
     summary = null;
     insights = const [];
+    loggedDays30 = null;
     achievements = const [];
     statsError = false;
     weights = const [];
@@ -110,6 +113,14 @@ class ProgressState extends ChangeNotifier {
     habitError = false;
     loaded = false;
     loading = false;
+    todayLoaded = false;
+    todayLoading = false;
+    todaySteps = null;
+    todayWater = null;
+    todayMicros = const [];
+    todaySnacks = const [];
+    _waterTimer?.cancel();
+    _pendingWater = null;
     inbox = const [];
     unreadCount = 0;
     inboxLoading = false;
@@ -122,6 +133,7 @@ class ProgressState extends ChangeNotifier {
 
   @override
   void dispose() {
+    _waterTimer?.cancel();
     _disposed = true;
     super.dispose();
   }
@@ -144,6 +156,7 @@ class ProgressState extends ChangeNotifier {
 
   NutritionSummary? summary; // pichle 7 din
   List<InsightItem> insights = const []; // pichle 30 din
+  int? loggedDays30; // pichle 30 din mein kitne din khana log hua (Profile par)
   List<Achievement> achievements = const [];
   bool statsError = false;
 
@@ -210,6 +223,9 @@ class ProgressState extends ChangeNotifier {
           macroScore: score(s['macro_balance']),
         );
       }
+
+      final logged = month['logged_nutrition_days'];
+      loggedDays30 = logged is num ? logged.toInt() : null;
 
       insights = (month['items'] as List? ?? const []).whereType<Map>().map((i) {
         final values = <String, num?>{};
@@ -300,6 +316,179 @@ class ProgressState extends ChangeNotifier {
     }
   }
 
+  /* ======================= Home: aaj ka data ======================= */
+
+  bool todayLoaded = false;
+  bool todayLoading = false;
+  int? todaySteps; // null = aaj log nahi hue
+  int? todayWater; // null = aaj ka record nahi
+  double? _todayVeg;
+  double? _todaySleep;
+  List<Map<String, dynamic>> todayMicros = const []; // code, name, actual, target, unit, percentage
+
+  /// Home ke Steps, Water aur Micronutrients. onWater: backend ka water app ko batao.
+  Future<void> loadToday({bool force = false, void Function(int glasses)? onWater}) async {
+    if (todayLoading || (todayLoaded && !force)) return;
+    final e = _epoch;
+    todayLoading = true;
+    _notify();
+    try {
+      final results = await Future.wait<Object?>([
+        _tracking.steps(_today).catchError((Object _) => null),
+        // 404 = aaj ka record nahi ({}), error = pata nahi (null)
+        _tracking.metrics(_today).then<Object?>((m) => m ?? const <String, dynamic>{}).catchError((Object _) => null),
+        _tracking.micronutrientActuals(_today).catchError((Object _) => const <Map<String, dynamic>>[]),
+        _tracking.snacks(date: _today).catchError((Object _) => const <Map<String, dynamic>>[]),
+      ]);
+      if (e != _epoch) return;
+      final steps = results[0] as Map<String, dynamic>?;
+      final metrics = results[1] as Map<String, dynamic>?; // null = load fail
+      todaySteps = (steps?['steps'] as num?)?.toInt();
+      todayWater = (metrics?['water_glasses'] as num?)?.toInt();
+      _todayVeg = (metrics?['fruit_veg_servings'] as num?)?.toDouble();
+      _todaySleep = (metrics?['sleep_hours'] as num?)?.toDouble();
+      todayMicros = results[2] as List<Map<String, dynamic>>;
+      todaySnacks = results[3] as List<Map<String, dynamic>>;
+      // Backend hi sach hai: aaj ka record na ho to 0 (phone ka kal wala number nahi).
+      if (metrics != null && _pendingWater == null) onWater?.call(todayWater ?? 0);
+    } finally {
+      if (e == _epoch) {
+        todayLoading = false;
+        todayLoaded = true;
+        _notify();
+      }
+    }
+  }
+
+  /* ---------------- Snacks (plan ke bahar khaya) ---------------- */
+
+  /// Aaj ke snacks: id, name, calories, protein_g, carbs_g, fat_g, quantity_grams
+  List<Map<String, dynamic>> todaySnacks = const [];
+
+  /// Snacks ka jor. Plan ka "actual" sirf plan ke meals ginta hai, isliye
+  /// Home ka ring = plan actual + ye.
+  Map<String, double> get snackTotals {
+    double sum(String k) => todaySnacks.fold<double>(
+        0, (a, x) => a + ((x[k] as num?)?.toDouble() ?? 0));
+    return {
+      'calories': sum('calories'),
+      'protein_g': sum('protein_g'),
+      'carbohydrates_g': sum('carbs_g'),
+      'fat_g': sum('fat_g'),
+    };
+  }
+
+  Future<List<Map<String, dynamic>>> searchFoods(String query) =>
+      _tracking.searchFoods(query);
+
+  Future<Map<String, dynamic>> foodDetail(String foodId) =>
+      _tracking.foodDetail(foodId);
+
+  /// Catalog foods (grams) aur apne custom items ek saath log karo.
+  /// Wapas: error message ya null. Jo log ho gaye wo list mein rehte hain.
+  Future<String?> logSnacks({
+    List<SnackFood> foods = const [],
+    List<CustomSnack> custom = const [],
+  }) async {
+    final e = _epoch;
+    final added = <Map<String, dynamic>>[];
+    String? error;
+    for (final f in foods) {
+      try {
+        added.add(await _tracking.addFoodSnack(_today, f.foodId, f.grams));
+      } catch (err) {
+        error = _msg(err);
+        break;
+      }
+    }
+    if (error == null) {
+      for (final c in custom) {
+        try {
+          added.add(await _tracking.addCustomSnack(_today,
+              name: c.name,
+              calories: c.calories,
+              protein: c.protein,
+              carbs: c.carbs,
+              fat: c.fat));
+        } catch (err) {
+          error = _msg(err);
+          break;
+        }
+      }
+    }
+    if (e != _epoch) return null;
+    if (added.isNotEmpty) {
+      todaySnacks = [...todaySnacks, ...added];
+      loaded = false; // Progress/Insights agli baar taaza
+      _notify();
+    }
+    return error;
+  }
+
+  static String _msg(Object err) =>
+      err is ApiException ? err.message : 'Could not save. Check your connection.';
+
+  Future<String?> deleteSnack(String id) async {
+    final e = _epoch;
+    try {
+      await _tracking.deleteSnack(id);
+    } catch (err) {
+      return _msg(err);
+    }
+    if (e != _epoch) return null;
+    todaySnacks = todaySnacks.where((x) => x['id']?.toString() != id).toList();
+    loaded = false;
+    _notify();
+    return null;
+  }
+
+  /// Aaj ke steps (haath se). Wapas: error message ya null.
+  Future<String?> logSteps(int value) async {
+    final e = _epoch;
+    try {
+      await _tracking.saveSteps(_today, value);
+      if (e != _epoch) return null;
+      todaySteps = value;
+      _notify();
+      return null;
+    } on ApiException catch (err) {
+      return err.message;
+    } catch (_) {
+      return 'Could not save your steps.';
+    }
+  }
+
+  Timer? _waterTimer;
+  int? _pendingWater;
+
+  /// Water +/-: jaldi jaldi tap ho to sirf aakhri number bhejo (0.7s ruk ke).
+  void saveWater(int glasses) {
+    _pendingWater = glasses;
+    _waterTimer?.cancel();
+    final e = _epoch;
+    _waterTimer = Timer(const Duration(milliseconds: 700), () => _flushWater(e));
+  }
+
+  Future<void> _flushWater(int e) async {
+    final value = _pendingWater;
+    if (value == null || e != _epoch) return;
+    try {
+      if (todayWater == null) {
+        // Aaj ka pehla record: backend teeno maangta hai. Veg/sleep abhi app mein log nahi
+        // hote, is liye 0 (Progress grid mein "0 of …" dikhega).
+        await _tracking.saveMetrics(_today, water: value, veg: _todayVeg ?? 0.0, sleep: _todaySleep ?? 0.0);
+      } else {
+        await _tracking.saveMetrics(_today, water: value);
+      }
+      if (e != _epoch) return;
+      todayWater = value;
+      if (_pendingWater == value) _pendingWater = null;
+    } catch (_) {
+      // Agli tap par dobara koshish hogi; app ka local number waisa hi rehta hai
+      if (e == _epoch && _pendingWater == value) _pendingWater = null;
+    }
+  }
+
   /* ======================= Notifications ======================= */
 
   List<AppInboxItem> inbox = const [];
@@ -360,4 +549,26 @@ class ProgressState extends ChangeNotifier {
       await markRead(n.id);
     }
   }
+}
+
+/// Catalog food ka snack (backend grams se nutrition nikalta hai)
+class SnackFood {
+  const SnackFood(this.foodId, this.grams);
+  final String foodId;
+  final double grams;
+}
+
+/// Apna snack, jab catalog mein na mile
+class CustomSnack {
+  const CustomSnack(
+      {required this.name,
+      required this.calories,
+      this.protein = 0,
+      this.carbs = 0,
+      this.fat = 0});
+  final String name;
+  final double calories;
+  final double protein;
+  final double carbs;
+  final double fat;
 }
