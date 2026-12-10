@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../data/sample_data.dart';
+import '../data/profile_options.dart';
 import '../models/models.dart';
 import '../models/meal_plan.dart';
 import '../services/meal_plan_service.dart';
@@ -248,23 +248,8 @@ class AppState extends ChangeNotifier {
   bool onboarded = false;
   UserProfile profile = UserProfile.sample();
 
-  /// Slot key -> meal id for today's plan.
-  final Map<String, String> plan = {
-    'breakfast': 'avo',
-    'lunch': 'chicken',
-    'snack': 'yogurt',
-    'dinner': 'salmon'
-  };
-  final Set<String> logged = {'breakfast'};
-  final List<Snack> extras = [];
-
-  int water = 6;
-  int steps = 5230;
-  double sleepHours = 7.5;
-  int veg = 3;
-
-  List<GroceryCategory> grocery = sampleGrocery();
-  bool shoppingMode = false;
+  /// Aaj ke paani ke glass (backend ProgressState se bhi set hote hain)
+  int water = 0;
 
   final Map<String, bool> reminders = {
     'meal': true,
@@ -278,8 +263,6 @@ class AppState extends ChangeNotifier {
     'Google Fit': false,
     'Wearable': false
   };
-  int unread = 3;
-  final Map<String, int> ratings = {};
 
   // ---------- derived ----------
   // Backend ke targets (agar mil chuke hon), warna phone par hisaab
@@ -300,164 +283,10 @@ class AppState extends ChangeNotifier {
     'equipment': <String>{},
   };
 
-  List<({MealSlot slot, Meal meal})> planFor([int dayOffset = 0]) {
-    return slots.map((s) {
-      var id = plan[s.key]!;
-      if (dayOffset != 0) {
-        final pool = meals.values
-            .where((m) => m.slot == s.key)
-            .map((m) => m.id)
-            .toList();
-        final i = pool.indexOf(id);
-        id = pool[((i + dayOffset) % pool.length + pool.length) % pool.length];
-      }
-      return (slot: s, meal: meals[id]!);
-    }).toList();
-  }
-
-  /// Portion multiplier that makes the day's plan land on the calorie target.
-  double portion([int dayOffset = 0]) {
-    final base =
-        planFor(dayOffset).fold<int>(0, (a, e) => a + e.meal.base.kcal);
-    return base == 0 ? 1 : targets.kcal / base;
-  }
-
-  Macros scaled(Meal m, [int dayOffset = 0]) => m.scaled(portion(dayOffset));
-
-  Macros planTotal([int dayOffset = 0]) => planFor(dayOffset)
-      .fold<Macros>(Macros.zero, (a, e) => a + scaled(e.meal, dayOffset));
-
-  Macros get consumed {
-    var total = Macros.zero;
-    for (final e in planFor()) {
-      if (logged.contains(e.slot.key)) total = total + scaled(e.meal);
-    }
-    for (final s in extras) {
-      total = total + s.macros;
-    }
-    return total;
-  }
-
-  int get remaining => (targets.kcal - consumed.kcal).clamp(0, 100000).toInt();
-
-  String? get nextSlotKey {
-    for (final s in slots) {
-      if (!logged.contains(s.key)) return s.key;
-    }
-    return null;
-  }
-
-  Meal get nextMeal => meals[plan[nextSlotKey ?? 'dinner']]!;
-
-  String? slotOfMeal(String mealId) {
-    for (final e in plan.entries) {
-      if (e.value == mealId) return e.key;
-    }
-    return null;
-  }
-
-  List<GroceryItem> get groceryItems => grocery.expand((c) => c.items).toList();
-  int get groceryDone => groceryItems.where((i) => i.done).length;
-  double get groceryCost => groceryItems.fold<double>(0, (a, i) => a + i.price);
-  double get groceryLeft =>
-      groceryItems.where((i) => !i.done).fold<double>(0, (a, i) => a + i.price);
-
   // ---------- actions ----------
-  void toggleLogged(String slotKey) {
-    logged.contains(slotKey) ? logged.remove(slotKey) : logged.add(slotKey);
-    _changed();
-  }
-
-  void logMeal(String mealId) {
-    final s = slotOfMeal(mealId);
-    if (s != null) logged.add(s);
-    _changed();
-  }
-
-  void swapMeal(String slotKey, String mealId) {
-    plan[slotKey] = mealId;
-    logged.remove(slotKey);
-    _changed();
-  }
-
-  void regeneratePlan() {
-    for (final s in slots) {
-      if (logged.contains(s.key)) continue;
-      final pool =
-          meals.values.where((m) => m.slot == s.key).map((m) => m.id).toList();
-      plan[s.key] = pool[(pool.indexOf(plan[s.key]!) + 1) % pool.length];
-    }
-    _changed();
-  }
-
-  void addSnacks(Map<Snack, int> picked) {
-    picked.forEach((snack, count) {
-      for (var i = 0; i < count; i++) {
-        extras.add(snack);
-      }
-    });
-    _changed();
-  }
-
-  void removeExtra(int index) {
-    extras.removeAt(index);
-    _changed();
-  }
-
   void setWater(int v) {
     water = v.clamp(0, 12).toInt();
     _changed();
-  }
-
-  void setVeg(int v) {
-    veg = v.clamp(0, 10).toInt();
-    _changed();
-  }
-
-  void toggleGrocery(GroceryItem item) {
-    item.done = !item.done;
-    _changed();
-  }
-
-  void setAllGrocery(bool done) {
-    for (final i in groceryItems) {
-      i.done = done;
-    }
-    _changed();
-  }
-
-  void addGroceryItem(String category, String name, String qty) {
-    final cat = grocery.firstWhere((c) => c.name == category,
-        orElse: () => grocery.first);
-    cat.items
-        .add(GroceryItem(name, qty.isEmpty ? '1' : qty, 2.50, 'Added by you'));
-    _changed();
-  }
-
-  int addMissingIngredients(Meal meal) {
-    final existing = groceryItems.map((i) => i.name.toLowerCase()).toSet();
-    final missing = meal.ingredients
-        .where((g) => !existing.contains(g.name.toLowerCase()))
-        .toList();
-    if (missing.isEmpty) return 0;
-    final found = grocery.where((c) => c.name == 'From recipes');
-    final GroceryCategory cat;
-    if (found.isEmpty) {
-      cat = GroceryCategory('From recipes', const Color(0xFFF0EDFD), []);
-      grocery.add(cat);
-    } else {
-      cat = found.first;
-    }
-    for (final g in missing) {
-      cat.items.add(GroceryItem(g.name, g.amountFor(1), 2.50, meal.name));
-    }
-    _changed();
-    return missing.length;
-  }
-
-  void toggleShoppingMode() {
-    shoppingMode = !shoppingMode;
-    notifyListeners();
   }
 
   void updateProfile(void Function(UserProfile p) edit) {
@@ -479,16 +308,6 @@ class AppState extends ChangeNotifier {
 
   void toggleDevice(String key) {
     devices[key] = !(devices[key] ?? false);
-    _changed();
-  }
-
-  void markAllRead() {
-    unread = 0;
-    notifyListeners();
-  }
-
-  void rate(String mealId, int stars) {
-    ratings[mealId] = stars;
     _changed();
   }
 
@@ -514,16 +333,7 @@ class AppState extends ChangeNotifier {
     for (final s in backendExtras.values) {
       s.clear();
     }
-    plan
-      ..clear()
-      ..addAll({
-        'breakfast': 'avo',
-        'lunch': 'chicken',
-        'snack': 'yogurt',
-        'dinner': 'salmon'
-      });
-    logged.clear();
-    extras.clear();
+    water = 0;
     _changed();
   }
 
@@ -637,27 +447,7 @@ class AppState extends ChangeNotifier {
         onboarded = j['onboarded'] as bool? ?? false;
         profile =
             UserProfile.fromJson((j['profile'] as Map).cast<String, dynamic>());
-        final p = (j['plan'] as Map?)?.cast<String, dynamic>();
-        if (p != null) {
-          p.forEach((k, v) {
-            if (meals.containsKey(v) && plan.containsKey(k))
-              plan[k] = v as String;
-          });
-        }
-        logged
-          ..clear()
-          ..addAll(
-              ((j['logged'] as List?) ?? const []).map((e) => e.toString()));
         water = (j['water'] as num?)?.toInt() ?? water;
-        veg = (j['veg'] as num?)?.toInt() ?? veg;
-        final done = ((j['groceryDone'] as List?) ?? const [])
-            .map((e) => e.toString())
-            .toSet();
-        if (j.containsKey('groceryDone')) {
-          for (final i in groceryItems) {
-            i.done = done.contains(i.name);
-          }
-        }
         final r = (j['reminders'] as Map?)?.cast<String, dynamic>();
         r?.forEach((k, v) => reminders[k] = v == true);
         final d = (j['devices'] as Map?)?.cast<String, dynamic>();
@@ -678,12 +468,7 @@ class AppState extends ChangeNotifier {
         jsonEncode({
           'onboarded': onboarded,
           'profile': profile.toJson(),
-          'plan': plan,
-          'logged': logged.toList(),
           'water': water,
-          'veg': veg,
-          'groceryDone':
-              groceryItems.where((i) => i.done).map((i) => i.name).toList(),
           'reminders': reminders,
           'devices': devices,
         }),

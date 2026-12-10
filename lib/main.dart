@@ -7,12 +7,8 @@ import 'auth/profile_sync.dart';
 import 'core/api_client.dart';
 import 'core/token_store.dart';
 import 'services/meal_plan_service.dart';
-import 'data/sample_data.dart';
 import 'screens/auth/forgot_password_screen.dart';
 import 'screens/auth/login_screen.dart';
-import 'screens/cook/recipe_done_screen.dart';
-import 'screens/cook/recipe_player_screen.dart';
-import 'screens/cook/recipe_steps_screen.dart';
 import 'screens/not_found_screen.dart';
 import 'screens/onboarding/basics_screen.dart';
 import 'screens/onboarding/lifestyle_screen.dart';
@@ -20,7 +16,6 @@ import 'screens/onboarding/preferences_screen.dart';
 import 'screens/onboarding/sign_up_screen.dart';
 import 'screens/onboarding/targets_screen.dart';
 import 'screens/onboarding/welcome_screen.dart';
-import 'screens/plan/meal_detail_screen.dart';
 import 'screens/profile/notifications_screen.dart';
 import 'screens/profile/profile_screen.dart';
 import 'screens/shell.dart';
@@ -107,10 +102,6 @@ class Routes {
   static const preferences = '/preferences';
   static const targets = '/targets';
   static const app = '/app';
-  static const meal = '/meal';
-  static const cook = '/cook';
-  static const steps = '/steps';
-  static const done = '/done';
   static const profile = '/profile';
   static const notifications = '/notifications';
 }
@@ -136,11 +127,6 @@ class KcalmApp extends StatelessWidget {
   }
 
   static Route<dynamic>? _route(RouteSettings s) {
-    String mealArg() {
-      final a = s.arguments;
-      return (a is String && meals.containsKey(a)) ? a : 'chicken';
-    }
-
     Widget? page;
     switch (s.name) {
       case Routes.welcome:
@@ -171,18 +157,6 @@ class KcalmApp extends StatelessWidget {
       case Routes.app:
         page =
             MainShell(initialTab: s.arguments is int ? s.arguments as int : 0);
-        break;
-      case Routes.meal:
-        page = MealDetailScreen(mealId: mealArg());
-        break;
-      case Routes.cook:
-        page = RecipePlayerScreen(mealId: mealArg());
-        break;
-      case Routes.steps:
-        page = RecipeStepsScreen(mealId: mealArg());
-        break;
-      case Routes.done:
-        page = RecipeDoneScreen(mealId: mealArg());
         break;
       case Routes.profile:
         page = const ProfileScreen();

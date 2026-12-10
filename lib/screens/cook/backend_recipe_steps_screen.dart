@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import 'backend_recipe_shared.dart';
-import 'recipe_player_screen.dart' show mmss;
 
 /// Boss ka "Steps & ingredients" design, cooking session ke asli data ke saath.
 /// Player ke "All steps" se khulta hai. Step par tap = player us step par jata hai

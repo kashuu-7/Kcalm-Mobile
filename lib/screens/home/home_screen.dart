@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
-import '../../data/sample_data.dart';
 import '../../core/plan_errors.dart';
 import '../../state/app_state.dart';
 import '../../state/progress_state.dart';
@@ -11,10 +10,7 @@ import '../../widgets/common.dart';
 import '../../widgets/backend_meal_plan_view.dart';
 import '../../models/meal_plan.dart';
 import '../cook/backend_recipe_player.dart';
-import '../onboarding/targets_screen.dart' show MicroGrid;
-import '../plan/quick_log_sheet.dart';
 import '../plan/backend_quick_log_sheet.dart';
-import '../plan/swap_sheet.dart';
 import '../plan/backend_swap_sheet.dart';
 import '../shell.dart';
 
@@ -33,12 +29,6 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    final t = s.targets;
-    final c = s.consumed;
-    final next = s.nextSlotKey;
-    final nextMeal = s.nextMeal;
-    final nextMacros = s.scaled(nextMeal);
-    final mealsLeft = slots.where((x) => !s.logged.contains(x.key)).length;
 
     return SafeArea(
       bottom: false,
@@ -96,99 +86,7 @@ class HomeScreen extends StatelessWidget {
               ]),
             ]),
             const SizedBox(height: 18),
-            if (s.mealPlansEnabled)
-              _BackendDashboard(state: s)
-            else ...[
-              KCard(
-                radius: 28,
-                child: Column(children: [
-                  Row(children: [
-                    RingProgress(
-                      value: c.kcal / t.kcal,
-                      size: 150,
-                      stroke: 12,
-                      semanticLabel:
-                          '${fmt(c.kcal)} of ${fmt(t.kcal)} kcal eaten',
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        const MonoLabel('Left'),
-                        Text(fmt(s.remaining), style: KText.display(34)),
-                        Text('of ${fmt(t.kcal)} kcal',
-                            style: KText.body(12, color: KColors.ink3)),
-                      ]),
-                    ),
-                    const SizedBox(width: 18),
-                    Expanded(
-                      child: Column(children: [
-                        _macroRow(
-                            'Protein', c.protein, t.protein, KColors.protein),
-                        const SizedBox(height: 12),
-                        _macroRow('Carbs', c.carbs, t.carbs, KColors.carbs),
-                        const SizedBox(height: 12),
-                        _macroRow('Fat', c.fat, t.fat, KColors.fat),
-                      ]),
-                    ),
-                  ]),
-                  const SizedBox(height: 16),
-                  Row(children: [
-                    _stat(fmt(c.kcal), 'eaten'),
-                    const SizedBox(width: 8),
-                    _stat('320', 'burned'),
-                    const SizedBox(width: 8),
-                    _stat('$mealsLeft/4', 'meals left'),
-                  ]),
-                ]),
-              ),
-              const SizedBox(height: 16),
-              if (next != null)
-                _UpNextCard(
-                  slotLabel: slotFor(next).label,
-                  time: slotFor(next).time,
-                  mealName: nextMeal.name,
-                  palette: nextMeal.palette,
-                  minutes: nextMeal.minutes,
-                  kcal: nextMacros.kcal,
-                  protein: nextMacros.protein,
-                  onCook: () => Navigator.of(context)
-                      .pushNamed('/cook', arguments: nextMeal.id),
-                  onSwap: () => showSwapSheet(context, next),
-                  onDetails: () => Navigator.of(context)
-                      .pushNamed('/meal', arguments: nextMeal.id),
-                )
-              else
-                KCard(
-                  color: KColors.greenSoft,
-                  borderColor: KColors.greenSoft2,
-                  child: Row(children: [
-                    const Icon(Icons.check_circle_rounded,
-                        color: KColors.green, size: 32),
-                    const SizedBox(width: 12),
-                    Expanded(
-                        child: Text('All meals logged today. Nicely done.',
-                            style: KText.body(15, weight: FontWeight.w500))),
-                  ]),
-                ),
-              const SizedBox(height: 22),
-              SectionHeader("Today's meals",
-                  action: 'Full plan',
-                  onAction: () => MainShell.switchTab(context, 1)),
-              const SizedBox(height: 6),
-              for (final e in s.planFor())
-                if (e.slot.key != next)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: _MealRow(
-                      time: e.slot.time,
-                      label: e.slot.label,
-                      name: e.meal.name,
-                      palette: e.meal.palette,
-                      logged: s.logged.contains(e.slot.key),
-                      kcal: s.scaled(e.meal).kcal,
-                      onTap: () => Navigator.of(context)
-                          .pushNamed('/meal', arguments: e.meal.id),
-                    ),
-                  ),
-              const SizedBox(height: 10),
-            ],
+            _BackendDashboard(state: s),
             Row(children: [
               Expanded(
                 child: KCard(
@@ -247,7 +145,7 @@ class HomeScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 10),
-              Expanded(child: _StepsCard(legacySteps: s.mealPlansEnabled ? null : s.steps)),
+              const Expanded(child: _StepsCard()),
             ]),
             const SizedBox(height: 16),
             KCard(
@@ -257,10 +155,7 @@ class HomeScreen extends StatelessWidget {
                     SectionHeader('Micronutrients',
                         action: 'Details',
                         onAction: () => MainShell.switchTab(context, 3)),
-                    if (s.mealPlansEnabled)
-                      const _TodayMicros()
-                    else
-                      const MicroGrid(progress: [.7, .62, .55, .8]),
+                    const _TodayMicros(),
                   ]),
             ),
             const SizedBox(height: 16),
@@ -268,9 +163,7 @@ class HomeScreen extends StatelessWidget {
                 color: Colors.transparent,
                 child: InkWell(
                   borderRadius: BorderRadius.circular(22),
-                  onTap: () => s.mealPlansEnabled
-                      ? showBackendQuickLog(context)
-                      : showQuickLog(context),
+                  onTap: () => showBackendQuickLog(context),
                   child: Ink(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
@@ -294,10 +187,7 @@ class HomeScreen extends StatelessWidget {
                               Text('Ate something else?',
                                   style:
                                       KText.body(15, weight: FontWeight.w600)),
-                              Text(
-                                  s.mealPlansEnabled
-                                      ? "Log a snack so today's totals stay right."
-                                      : "Log it and tomorrow's plan adjusts.",
+                              Text("Log a snack so today's totals stay right.",
                                   style: KText.body(12.5, color: KColors.ink2)),
                             ]),
                       ),
@@ -308,29 +198,6 @@ class HomeScreen extends StatelessWidget {
           ]),
     );
   }
-
-  Widget _macroRow(String name, int v, int target, Color color) =>
-      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(child: Text(name, style: KText.body(12.5))),
-          Text('$v/${target}g',
-              style: KText.mono(11, color: KColors.ink2, spacing: 0)),
-        ]),
-        const SizedBox(height: 5),
-        MacroBar(value: target == 0 ? 0 : v / target, color: color),
-      ]);
-
-  Widget _stat(String v, String label) => Expanded(
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-              color: KColors.ground, borderRadius: BorderRadius.circular(14)),
-          child: Column(children: [
-            Text(v, style: KText.display(18)),
-            Text(label, style: KText.body(11.5, color: KColors.ink2))
-          ]),
-        ),
-      );
 
   Widget _miniBtn(IconData icon, String label, VoidCallback onTap) => Semantics(
         button: true,
@@ -737,8 +604,7 @@ String? _hhmm(String? value) {
 
 /// Aaj ke steps backend se (/steps). Health app abhi juda nahi, is liye tap karke haath se.
 class _StepsCard extends StatelessWidget {
-  const _StepsCard({this.legacySteps});
-  final int? legacySteps; // sirf purane (backend ke baghair) mode mein
+  const _StepsCard();
 
   Future<void> _edit(BuildContext context, int? current) async {
     final p = context.read<ProgressState>();
@@ -776,14 +642,13 @@ class _StepsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final legacy = legacySteps;
-    final steps = legacy ?? context.watch<ProgressState>().todaySteps;
+    final steps = context.watch<ProgressState>().todaySteps;
     final card = KCard(
       padding: const EdgeInsets.all(14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(child: Text('Steps', style: KText.body(13, weight: FontWeight.w500))),
-          if (legacy == null) const Icon(Icons.edit_outlined, size: 15, color: KColors.ink3),
+          const Icon(Icons.edit_outlined, size: 15, color: KColors.ink3),
         ]),
         const SizedBox(height: 4),
         Text(steps == null ? '—' : fmt(steps), style: KText.display(26)),
@@ -796,7 +661,6 @@ class _StepsCard extends StatelessWidget {
             track: KColors.peach),
       ]),
     );
-    if (legacy != null) return card;
     return Semantics(
       button: true,
       label: 'Edit today\'s steps',

@@ -8,6 +8,10 @@ import '../theme/app_theme.dart';
 final _num = NumberFormat.decimalPattern('en_US');
 String fmt(num n) => _num.format(n.round());
 
+/// Seconds → "mm:ss" (timers ke liye)
+String mmss(int s) =>
+    '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
+
 /// A white rounded surface with a hairline border.
 class KCard extends StatelessWidget {
   const KCard({super.key, required this.child, this.padding = const EdgeInsets.all(18), this.color = KColors.white, this.radius = 24, this.borderColor = KColors.line});
